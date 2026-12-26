@@ -261,3 +261,27 @@ export function auditSpec(spec) {
     },
   };
 }
+
+export function formatMarkdownReport(result) {
+  const lines = [
+    `## speccheck Audit: ${result.spec_title} (v${result.spec_version})`,
+    `**Score:** ${result.score}/100 (**Grade ${result.grade}**) · **Operations:** ${result.operations_count}`,
+    "",
+    "| Dimension | Score |",
+    "|---|---|",
+    `| Error Handling | ${result.dimensions.error_handling}/25 |`,
+    `| Schema Safety | ${result.dimensions.schema_safety}/25 |`,
+    `| Developer Ergonomics | ${result.dimensions.developer_ergonomics}/25 |`,
+    `| Consistency | ${result.dimensions.consistency}/25 |`,
+    "",
+  ];
+  if (result.findings.length === 0) {
+    lines.push("No findings — clean API contract!");
+  } else {
+    lines.push(`### Findings (${result.findings.length})`);
+    for (const f of result.findings) {
+      lines.push(`- **[${f.severity.toUpperCase()}]** \`${f.path}\` — ${f.message} *Fix:* ${f.fix}`);
+    }
+  }
+  return lines.join("\n");
+}
