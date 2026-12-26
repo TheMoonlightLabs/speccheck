@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { auditSpec } from "../worker/audit.js";
+import { auditSpec, formatMarkdownReport } from "../worker/audit.js";
 import { isBlockedUrl } from "../worker/index.js";
 
 test("auditSpec scores a clean OpenAPI 3.0 spec >= 90 (Grade A)", () => {
@@ -75,4 +75,16 @@ test("isBlockedUrl blocks localhost, private IPs, and non-http protocols", () =>
   assert.ok(isBlockedUrl("http://10.0.0.1/spec.json"));
   assert.ok(isBlockedUrl("file:///etc/passwd"));
   assert.equal(isBlockedUrl("https://petstore3.swagger.io/api/v3/openapi.json"), null);
+});
+
+test("formatMarkdownReport produces a clean GitHub PR markdown summary", () => {
+  const res = auditSpec({
+    openapi: "3.0.0",
+    info: { title: "Demo API", version: "0.1" },
+    paths: { "/items": { get: { responses: { "200": { description: "OK" } } } } },
+  });
+  const md = formatMarkdownReport(res);
+  assert.ok(md.includes("## speccheck Audit: Demo API (v0.1)"));
+  assert.ok(md.includes("| Error Handling |"));
+  assert.ok(md.includes("OP_MISSING_4XX") || md.includes("4xx"));
 });
