@@ -1,4 +1,4 @@
-import { auditSpec } from "./audit.js";
+import { auditSpec, formatMarkdownReport } from "./audit.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -107,7 +107,7 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/health") {
-      return json({ ok: true, service: "speccheck", version: "1.0.0" });
+      return json({ ok: true, service: "speccheck", version: "1.1.0" });
     }
 
     if (request.method === "GET" && url.pathname === "/api/examples") {
@@ -156,6 +156,25 @@ export default {
       try {
         const result = auditSpec(spec);
         return json(result, 200);
+      } catch (err) {
+        return json({ ok: false, error: err.message }, 422);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/report") {
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ ok: false, error: "Invalid JSON request body" }, 400);
+      }
+      if (!body?.spec) {
+        return json({ ok: false, error: "Provide `spec` (JSON object)" }, 400);
+      }
+      try {
+        const result = auditSpec(body.spec);
+        const markdown = formatMarkdownReport(result);
+        return json({ ok: true, score: result.score, grade: result.grade, markdown }, 200);
       } catch (err) {
         return json({ ok: false, error: err.message }, 422);
       }
