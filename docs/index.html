@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>speccheck — OpenAPI & API UX Auditor</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">◈ speccheck</span>
+      <span class="badge">OpenAPI & API UX Auditor</span>
+    </div>
+    <div class="links">
+      <a href="https://github.com/TheMoonlightLabs/speccheck" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="panel input-panel">
+      <div class="panel-header">
+        <h2>Audit an OpenAPI 3.x / Swagger 2.0 Spec</h2>
+        <div class="example-btns">
+          <button id="btn-clean" class="btn-secondary">Load Clean Example</button>
+          <button id="btn-flawed" class="btn-secondary">Load Flawed Example</button>
+        </div>
+      </div>
+
+      <div class="url-row">
+        <input id="spec-url" type="url" placeholder="https://petstore3.swagger.io/api/v3/openapi.json" />
+        <button id="btn-fetch" class="btn-secondary">Audit URL</button>
+      </div>
+
+      <textarea id="spec-json" spellcheck="false" placeholder="Or paste your OpenAPI JSON spec here..."></textarea>
+
+      <div class="actions">
+        <button id="btn-audit" class="btn-primary">Run UX & Contract Audit</button>
+        <span id="status-msg" class="status-msg"></span>
+      </div>
+    </section>
+
+    <section id="results-panel" class="panel results-panel hidden">
+      <div class="score-header">
+        <div class="score-circle">
+          <span id="score-val">--</span>
+          <small id="grade-val">-</small>
+        </div>
+        <div class="spec-meta">
+          <h3 id="spec-title">API Title</h3>
+          <p id="spec-sub">v1.0.0 · 0 operations</p>
+        </div>
+      </div>
+
+      <div class="dimensions">
+        <div class="dim"><span>Error Handling</span><div class="bar"><div id="bar-err"></div></div><strong id="val-err">0/25</strong></div>
+        <div class="dim"><span>Schema Safety</span><div class="bar"><div id="bar-sec"></div></div><strong id="val-sec">0/25</strong></div>
+        <div class="dim"><span>Developer Ergonomics</span><div class="bar"><div id="bar-erg"></div></div><strong id="val-erg">0/25</strong></div>
+        <div class="dim"><span>Consistency</span><div class="bar"><div id="bar-con"></div></div><strong id="val-con">0/25</strong></div>
+      </div>
+
+      <div class="findings-header">
+        <h3>Findings (<span id="findings-count">0</span>)</h3>
+        <select id="severity-filter">
+          <option value="all">All Severities</option>
+          <option value="critical">Critical</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+        </select>
+      </div>
+      <div id="findings-list" class="findings-list"></div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
