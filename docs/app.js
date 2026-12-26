@@ -1,4 +1,4 @@
-const WORKER_URL = "https://elena-speccheck.moonlightlabs.workers.dev";
+const WORKER_URL = "https://an-elena-speccheck.moonlightlabs.workers.dev";
 
 const specJsonEl = document.getElementById("spec-json");
 const specUrlEl = document.getElementById("spec-url");
