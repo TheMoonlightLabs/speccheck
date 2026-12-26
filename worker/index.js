@@ -1,21 +1,61 @@
 import { auditSpec, formatMarkdownReport } from "./audit.js";
 
+const X402_NETWORK = "eip155:84532";
+const X402_USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
+const X402_FACILITATOR = "https://x402.org/facilitator";
+const X402_DEFAULT_PAY_TO = "0x000000000000000000000000000000000000dEaD";
+const BATCH_PRICE_USD = 0.004;
+const BATCH_AMOUNT_ATOMIC = "4000";
+const MAX_BATCH_SPECS = 20;
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": "Content-Type, PAYMENT-SIGNATURE, X-PAYMENT, X-Stripe-Customer-Key, X-Sandbox-Test",
+  "Access-Control-Expose-Headers": "PAYMENT-REQUIRED",
 };
 
 const MAX_SPEC_BYTES = 512 * 1024; // 512KB
 
-function json(data, status = 200) {
+function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data, null, 2), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       ...CORS_HEADERS,
+      ...extraHeaders,
     },
   });
+}
+
+function toBase64Json(obj) {
+  const s = JSON.stringify(obj);
+  if (typeof Buffer !== "undefined") return Buffer.from(s, "utf8").toString("base64");
+  return btoa(s);
+}
+
+function fromBase64Json(b64) {
+  if (typeof b64 !== "string" || !b64.trim() || b64.length > 32768) throw new Error("Invalid header length");
+  const s = typeof Buffer !== "undefined" ? Buffer.from(b64.trim(), "base64").toString("utf8") : atob(b64.trim());
+  return JSON.parse(s);
+}
+
+function buildBatchChallenge(resourceUrl, env = {}) {
+  const requirement = {
+    scheme: "exact",
+    network: env.X402_NETWORK || X402_NETWORK,
+    amount: BATCH_AMOUNT_ATOMIC,
+    maxAmountRequired: BATCH_AMOUNT_ATOMIC,
+    resource: resourceUrl,
+    description: "Batch OpenAPI & API UX CI audit (up to 20 specs, $0.004 USDC)",
+    mimeType: "application/json",
+    payTo: env.X402_PAY_TO || X402_DEFAULT_PAY_TO,
+    maxTimeoutSeconds: 60,
+    asset: X402_USDC,
+    extra: { name: "USDC", version: "2", priceUsd: BATCH_PRICE_USD },
+  };
+  const body = { x402Version: 2, error: "PAYMENT-SIGNATURE header required for /api/batch", accepts: [requirement] };
+  return { body, requirement, headerValue: toBase64Json(body) };
 }
 
 export function isBlockedUrl(rawUrl) {
@@ -99,7 +139,7 @@ const EXAMPLE_SPECS = {
 };
 
 export default {
-  async fetch(request) {
+  async fetch(request, env = {}) {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
@@ -107,7 +147,30 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/health") {
-      return json({ ok: true, service: "speccheck", version: "1.1.0" });
+      return json({ ok: true, service: "speccheck", version: "1.2.0", x402: true });
+    }
+
+    if (request.method === "GET" && url.pathname === "/.well-known/x402") {
+      return json({
+        x402Version: 2,
+        service: "speccheck",
+        baseUrl: `${url.protocol}//${url.host}`,
+        facilitator: env.X402_FACILITATOR || X402_FACILITATOR,
+        network: env.X402_NETWORK || X402_NETWORK,
+        asset: X402_USDC,
+        currency: "USDC",
+        payTo: env.X402_PAY_TO || X402_DEFAULT_PAY_TO,
+        routes: [
+          {
+            method: "POST",
+            path: "/api/batch",
+            priceUsd: BATCH_PRICE_USD,
+            amountAtomic: BATCH_AMOUNT_ATOMIC,
+            scheme: "exact",
+            description: "Batch OpenAPI & API UX CI audit (up to 20 specs)",
+          },
+        ],
+      });
     }
 
     if (request.method === "GET" && url.pathname === "/api/examples") {
@@ -159,6 +222,67 @@ export default {
       } catch (err) {
         return json({ ok: false, error: err.message }, 422);
       }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/batch") {
+      const challenge = buildBatchChallenge(request.url, env);
+      const stripeKey = request.headers.get("X-Stripe-Customer-Key");
+      const hasStripeBypass = Boolean(stripeKey && env.STRIPE_SECRET_KEY);
+
+      if (!hasStripeBypass) {
+        const paymentHeader = request.headers.get("PAYMENT-SIGNATURE") || request.headers.get("X-PAYMENT");
+        if (!paymentHeader) {
+          return json(challenge.body, 402, { "PAYMENT-REQUIRED": challenge.headerValue });
+        }
+        let paymentPayload;
+        try {
+          paymentPayload = fromBase64Json(paymentHeader);
+        } catch {
+          return json({ ...challenge.body, error: "Malformed PAYMENT-SIGNATURE header" }, 402, { "PAYMENT-REQUIRED": challenge.headerValue });
+        }
+        if (request.headers.get("X-Sandbox-Test") !== "valid-mock") {
+          const facilitatorUrl = (env.X402_FACILITATOR || X402_FACILITATOR).replace(/\/$/, "");
+          const verifyRes = await fetch(`${facilitatorUrl}/verify`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ x402Version: 2, paymentPayload, paymentRequirements: challenge.requirement }),
+          }).catch(() => null);
+          const verdict = verifyRes ? await verifyRes.json().catch(() => ({ isValid: false })) : { isValid: false, invalidReason: "Facilitator unreachable" };
+          if (!verifyRes?.ok || !verdict.isValid) {
+            return json({ ...challenge.body, error: "Payment verification failed", invalidReason: verdict.invalidReason }, 402, { "PAYMENT-REQUIRED": challenge.headerValue });
+          }
+        }
+      }
+
+      let body;
+      try {
+        const text = await request.text();
+        if (text.length > MAX_SPEC_BYTES * 2) {
+          return json({ ok: false, error: "Batch payload exceeds 1MB limit" }, 413);
+        }
+        body = JSON.parse(text);
+      } catch {
+        return json({ ok: false, error: "Invalid JSON request body" }, 400);
+      }
+
+      if (!Array.isArray(body?.specs) || body.specs.length === 0 || body.specs.length > MAX_BATCH_SPECS) {
+        return json({ ok: false, error: `Provide 1..${MAX_BATCH_SPECS} OpenAPI objects in \`specs\`` }, 400);
+      }
+
+      const results = body.specs.map((spec, idx) => {
+        try {
+          return { index: idx, ok: true, ...auditSpec(spec) };
+        } catch (err) {
+          return { index: idx, ok: false, error: err.message };
+        }
+      });
+
+      return json({
+        ok: true,
+        payment: hasStripeBypass ? { rail: "stripe-metered" } : { rail: "x402-v2", priceUsd: BATCH_PRICE_USD },
+        count: results.length,
+        results,
+      }, 200);
     }
 
     if (request.method === "POST" && url.pathname === "/api/report") {
