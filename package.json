@@ -1,0 +1,20 @@
+{
+  "name": "@themoonlightlabs/speccheck",
+  "version": "1.0.0",
+  "description": "OpenAPI 3.x & Swagger 2.0 UX and contract auditor",
+  "type": "module",
+  "license": "MIT",
+  "repository": "https://github.com/TheMoonlightLabs/speccheck",
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "worker/",
+    "docs/",
+    "README.md"
+  ],
+  "exports": "./worker/audit.js",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}
